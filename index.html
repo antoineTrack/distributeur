@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Distributeur le plus proche</title>
+<meta name="description" content="Trouve l'automate Cash Services le plus proche selon l'opération à faire.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1f23" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Distributeur">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%231f6f78'/><path d='M16 6l8 19-8-4-8 4z' fill='white'/></svg>">
+<style>
+:root{color-scheme:light dark;
+ --fond:light-dark(#fff,#0f1f23);--encre:light-dark(#14343b,#e8f2f2);--doux:light-dark(#5b7378,#9bb3b6);
+ --champ:light-dark(#e6f2f1,#18323a);--fort:light-dark(#1f6f78,#7cc9cb);--surfort:light-dark(#fff,#0f1f23);
+ --trait:light-dark(#dbe6e6,#29454c);--ferme:light-dark(#a8452f,#f0a08c)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--fond);color:var(--encre);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:480px;margin:auto;padding:max(24px,env(safe-area-inset-top)) 20px max(32px,env(safe-area-inset-bottom))}
+h1{font-size:20px;line-height:1.2;margin:0 0 18px;font-weight:650}
+[hidden]{display:none!important}
+button,input,a.go{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+:focus-visible{outline:3px solid var(--fort);outline-offset:2px}
+#services{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px;padding:0;border:0}
+#services button{min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--trait)}
+#services button[aria-pressed=true]{background:var(--fort);border-color:var(--fort);color:var(--surfort);font-weight:600}
+form{display:flex;gap:8px;margin-bottom:8px}
+input{flex:1;height:48px;padding:0 16px;border-radius:14px;border:1px solid var(--trait);background:var(--fond)}
+#gps{flex:none;height:48px;padding:0 16px;border-radius:14px;background:var(--champ);color:var(--fort);font-weight:600}
+#info{margin:0 0 20px;font-size:14px;color:var(--doux);min-height:21px}
+#carte{background:var(--champ);border-radius:28px;padding:28px 24px 24px;text-align:center}
+#fleche{width:104px;height:104px;margin:0 auto 10px;display:block;fill:var(--fort);transition:transform .25s linear}
+#distance{font-size:56px;line-height:1;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#trajet{color:var(--doux);margin:8px 0 20px}
+#adresse{font-size:19px;line-height:1.3;font-weight:600}
+#etat{margin:6px 0}#etat.ferme{color:var(--ferme)}
+#offre{font-size:14px;color:var(--doux);margin:0 0 20px}
+a.go{display:block;background:var(--fort);color:var(--surfort);border-radius:18px;padding:16px;font-size:18px;font-weight:650;text-decoration:none}
+#options{display:flex;justify-content:space-between;flex-wrap:wrap;gap:0 16px;margin:12px 0 4px}
+#options button{min-height:44px;padding:0;color:var(--doux);font-size:15px}
+#options b{color:var(--fort);font-weight:600}
+#autres{list-style:none;margin:0;padding:0}
+#autres button{width:100%;min-height:60px;padding:10px 0;display:flex;justify-content:space-between;align-items:center;gap:16px;text-align:left;border-top:1px solid var(--trait)}
+#autres small{display:block;color:var(--doux);font-size:14px}
+#autres strong{flex:none;font-variant-numeric:tabular-nums}
+footer{margin-top:24px;font-size:13px;color:var(--doux)}
+footer a{color:inherit}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+ <h1>Distributeur le plus proche</h1>
+ <div id="services" role="group" aria-label="Opérations à faire"></div>
+ <form id="recherche">
+  <input id="lieu" type="search" placeholder="Ville ou adresse" aria-label="Ville ou adresse" autocomplete="off" enterkeyhint="search">
+  <button id="gps" type="button">Me localiser</button>
+ </form>
+ <p id="info" role="status">Chargement des automates…</p>
+
+ <section id="resultat" hidden>
+  <div id="carte">
+   <svg id="fleche" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 82 88 50 71 18 88z" stroke="var(--fort)" stroke-width="6" stroke-linejoin="round"/></svg>
+   <div id="distance"></div>
+   <div id="trajet"></div>
+   <div id="adresse"></div>
+   <div id="etat"></div>
+   <p id="offre"></p>
+   <a class="go" id="go" target="_blank" rel="noopener">Y aller</a>
+  </div>
+  <div id="options">
+   <button id="mode" type="button"></button>
+   <button id="ouvert" type="button"></button>
+  </div>
+  <ul id="autres"></ul>
+ </section>
+ <footer id="pied"></footer>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+
+// Codes des services : majuscule = retrait, minuscule = dépôt.
+const SERVICES = [
+  ['B', 'Retrait billets'], ['b', 'Dépôt billets'], ['c', 'Dépôt chèques'],
+  ['p', 'Dépôt pièces'], ['P', 'Retrait pièces'],
+];
+
+// --- État ---------------------------------------------------------------
+let automates = [];
+let position = null;      // {lat, lon, precision, gps}
+let calculeA = null;      // position au moment du dernier calcul
+let resultats = [];
+let choisi = null;
+let cap = null;           // orientation du téléphone, en degrés
+let suivi = null;         // identifiant du suivi GPS
+let numero = 0;           // annule les calculs dépassés
+const reglages = {services: ['B'], mode: 'car', ouvert: false};
+try { Object.assign(reglages, JSON.parse(localStorage.getItem('reglages'))); } catch {}
+const sauver = () => { try { localStorage.setItem('reglages', JSON.stringify(reglages)); } catch {} };
+const info = texte => { $('info').textContent = texte; };
+
+// --- Géométrie ----------------------------------------------------------
+const rad = d => d * Math.PI / 180;
+function volOiseau(a, b) {
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2
+    + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+function direction(a, b) {
+  const y = Math.sin(rad(b.lon - a.lon)) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat))
+    - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lon - a.lon));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+const CARDINAUX = ['le nord', 'le nord-est', 'l’est', 'le sud-est', 'le sud', 'le sud-ouest', 'l’ouest', 'le nord-ouest'];
+const cardinal = d => CARDINAUX[Math.round(d / 45) % 8];
+const metres = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',')} km`;
+const duree = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+
+// --- Horaires (format OpenStreetMap : "Mo-Sa 06:00-22:00; Su closed") ----
+const JOURS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+function plages(horaires, jour) {
+  let res = null;
+  for (const regle of horaires.split(';')) {
+    const m = regle.trim().match(/^([A-Za-z,-]+)\s+(.+)$/);
+    if (!m) continue;
+    const concerne = m[1].split(',').some(p => {
+      const [d, f = d] = p.split('-').map(x => JOURS.indexOf(x));
+      return d <= f ? jour >= d && jour <= f : jour >= d || jour <= f;
+    });
+    if (concerne) res = m[2] === 'closed' ? [] : m[2].split(',').map(p => p.trim().split('-'));
+  }
+  return res || [];
+}
+function etat(horaires, maintenant = new Date()) {
+  if (!horaires) return {ouvert: null, texte: 'Horaires non communiqués'};
+  if (horaires === '24/7') return {ouvert: true, texte: 'Ouvert 24 h/24'};
+  const heure = maintenant.toTimeString().slice(0, 5), auj = (maintenant.getDay() + 6) % 7;
+  const jolie = h => h.replace(':', ' h ').replace(' h 00', ' h');
+  const enCours = plages(horaires, auj).find(([d, f]) => heure >= d && heure < f);
+  if (enCours) return {ouvert: true, texte: `Ouvert jusqu’à ${jolie(enCours[1])}`};
+  for (let i = 0; i < 8; i++) {
+    const p = plages(horaires, (auj + i) % 7).find(([d]) => i || d > heure);
+    if (p) {
+      const jour = i === 0 ? '' : i === 1 ? 'demain ' : ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'][(auj + i) % 7] + ' ';
+      return {ouvert: false, texte: `Fermé, ouvre ${jour}à ${jolie(p[0])}`};
+    }
+  }
+  return {ouvert: false, texte: 'Fermé'};
+}
+
+// --- Calcul du plus proche ----------------------------------------------
+// 1. tri à vol d'oiseau ; 2. vrai trajet (IGN) pour les 4 premiers.
+async function trajet(a) {
+  const u = `https://data.geopf.fr/navigation/itineraire?resource=bdtopo-osrm&start=${position.lon},${position.lat}&end=${a.lon},${a.lat}`
+    + `&profile=${reglages.mode}&optimization=fastest&getSteps=false&timeUnit=second&distanceUnit=meter`;
+  const r = await fetch(u, {signal: AbortSignal.timeout(8000)});
+  if (!r.ok) throw new Error(r.status);
+  const {distance, duration} = await r.json();
+  return {distance, duration};
+}
+async function calculer() {
+  if (!position || !automates.length) return;
+  const n = ++numero;
+  calculeA = position;
+  const convient = a => reglages.services.every(s => a.services.includes(s))
+    && (!reglages.ouvert || etat(a.horaires).ouvert);
+  const proches = automates.map(a => ({...a, vol: volOiseau(position, a), route: null}))
+    .sort((x, y) => x.vol - y.vol);
+  const bons = proches.filter(convient).slice(0, 4);
+  resultats = bons;
+  choisi = bons[0] || null;
+  if (!choisi) { $('resultat').hidden = false; $('carte').hidden = true; afficherOptions(); $('autres').replaceChildren(); info('Aucun automate ne propose tout ça. Enlève un critère.'); return; }
+  const flous = proches.filter(a => a.services.includes('?') && a.vol < choisi.vol).length;
+  afficher();
+  messagePosition(flous && reglages.services.some(s => s !== 'B')
+    ? ` ${flous} automate${flous > 1 ? 's' : ''} plus près, mais au type de dépôt inconnu.` : '');
+  const routes = await Promise.allSettled(bons.map(trajet));
+  if (n !== numero) return;   // un calcul plus récent est parti
+  routes.forEach((r, i) => { if (r.status === 'fulfilled') bons[i].route = r.value; });
+  // On ne classe par durée que si tous les trajets sont connus.
+  if (bons.every(a => a.route)) bons.sort((x, y) => x.route.duration - y.route.duration);
+  choisi = bons[0];
+  afficher();
+}
+function messagePosition(suite = '') {
+  info((position.gps ? `Position GPS à ${Math.round(position.precision)} m près.` : `Autour de ${position.nom}.`) + suite);
+}
+
+// --- Affichage ----------------------------------------------------------
+function tourner() {
+  if (!choisi || !position?.gps) return;
+  $('fleche').style.transform = `rotate(${direction(position, choisi) - (cap ?? 0)}deg)`;
+}
+function afficherOptions() {
+  const option = (id, avant, fort) => { const b = document.createElement('b'); b.textContent = fort; $(id).replaceChildren(avant, b); };
+  option('mode', 'Trajet : ', reglages.mode === 'car' ? 'en voiture' : 'à pied');
+  option('ouvert', 'Afficher : ', reglages.ouvert ? 'ouverts maintenant' : 'tous');
+}
+function afficher() {
+  const a = choisi, e = etat(a.horaires), vers = `vers ${cardinal(direction(position, a))}`;
+  $('resultat').hidden = $('carte').hidden = false;
+  $('fleche').style.display = position.gps ? '' : 'none';
+  $('distance').textContent = metres(a.route ? a.route.distance : a.vol);
+  $('trajet').textContent = a.route
+    ? `${duree(a.route.duration)} ${reglages.mode === 'car' ? 'en voiture' : 'à pied'}, ${vers}`
+    : `à vol d’oiseau, ${vers}`;
+  $('adresse').textContent = `${a.adresse}, ${a.ville}`;
+  $('etat').textContent = e.texte;
+  $('etat').className = e.ouvert === false ? 'ferme' : '';
+  $('offre').textContent = SERVICES.filter(([c]) => a.services.includes(c)).map(([, n]) => n).join(' · ');
+  $('go').href = `https://www.google.com/maps/dir/?api=1&destination=${a.lat},${a.lon}&travelmode=${reglages.mode === 'car' ? 'driving' : 'walking'}`;
+  $('autres').replaceChildren(...resultats.filter(x => x !== a).map(x => {
+    const li = document.createElement('li'), b = document.createElement('button'),
+      t = document.createElement('span'), s = document.createElement('small'), d = document.createElement('strong');
+    b.type = 'button';
+    t.textContent = `${x.adresse}, ${x.ville}`;
+    s.textContent = etat(x.horaires).texte;
+    d.textContent = metres(x.route ? x.route.distance : x.vol);
+    t.append(s); b.append(t, d); li.append(b);
+    b.onclick = () => { choisi = x; afficher(); scrollTo({top: 0, behavior: 'smooth'}); };
+    return li;
+  }));
+  afficherOptions();
+  tourner();
+}
+
+// --- Position -----------------------------------------------------------
+function boussole() {
+  const lire = e => {
+    const c = e.webkitCompassHeading ?? (e.absolute && e.alpha !== null ? 360 - e.alpha : null);
+    if (c === null) return;
+    cap = c + (screen.orientation?.angle || 0);
+    tourner();
+  };
+  const brancher = () => {
+    addEventListener('deviceorientationabsolute', lire);
+    addEventListener('deviceorientation', lire);
+  };
+  if (window.DeviceOrientationEvent?.requestPermission)   // iPhone : autorisation demandée au clic
+    DeviceOrientationEvent.requestPermission().then(r => r === 'granted' && brancher()).catch(() => {});
+  else brancher();
+}
+let boussoleActive = false;
+function localiser() {
+  if (!navigator.geolocation) return info('Ce navigateur ne donne pas la position. Tape une ville.');
+  if (!boussoleActive) { boussoleActive = true; boussole(); }
+  if (suivi !== null) navigator.geolocation.clearWatch(suivi);
+  info('Recherche du signal GPS…');
+  suivi = navigator.geolocation.watchPosition(({coords: c}) => {
+    const avant = position;
+    position = {lat: c.latitude, lon: c.longitude, precision: c.accuracy, gps: true};
+    // On recalcule si on a bougé nettement ou si le GPS s'est vraiment affiné.
+    if (!avant?.gps || !calculeA?.gps || volOiseau(calculeA, position) > 150 || c.accuracy < calculeA.precision / 3) calculer();
+    else tourner();
+  }, e => {
+    if (position?.gps && e.code !== 1) return;   // perte passagère du signal
+    info(e.code === 1 ? 'Localisation refusée. Autorise-la dans le navigateur, ou tape une ville.' : 'Position introuvable. Réessaie dehors, ou tape une ville.');
+  }, {enableHighAccuracy: true, maximumAge: 5000, timeout: 20000});
+}
+$('gps').onclick = () => { $('lieu').value = ''; position = null; localiser(); };
+$('recherche').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('lieu').value.trim();
+  if (q.length < 3) return;
+  $('lieu').blur();
+  info('Recherche de l’adresse…');
+  try {
+    const r = await fetch(`https://data.geopf.fr/geocodage/search?limit=1&q=${encodeURIComponent(q)}`, {signal: AbortSignal.timeout(8000)});
+    if (!r.ok) throw new Error(r.status);
+    const f = (await r.json()).features[0];
+    if (!f) return info('Adresse introuvable. Ajoute la ville ou le code postal.');
+    if (suivi !== null) { navigator.geolocation.clearWatch(suivi); suivi = null; }
+    const [lon, lat] = f.geometry.coordinates;
+    position = {lat, lon, nom: f.properties.label, gps: false};
+    calculer();
+  } catch { info('La recherche d’adresse ne répond pas. Vérifie ta connexion.'); }
+};
+
+// --- Réglages -----------------------------------------------------------
+for (const [code, nom] of SERVICES) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = nom;
+  const maj = () => b.setAttribute('aria-pressed', reglages.services.includes(code));
+  b.onclick = () => {
+    reglages.services = reglages.services.includes(code) ? reglages.services.filter(s => s !== code) : [...reglages.services, code];
+    maj(); sauver(); calculer();
+  };
+  maj(); $('services').append(b);
+}
+$('mode').onclick = () => { reglages.mode = reglages.mode === 'car' ? 'pedestrian' : 'car'; sauver(); calculer(); };
+$('ouvert').onclick = () => { reglages.ouvert = !reglages.ouvert; sauver(); calculer(); };
+
+// --- Démarrage ----------------------------------------------------------
+const joli = t => t.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
+  .replace(/ (De|Du|Des|La|Le|Les|L|D|Et|Sur|Sous|Aux?|En)(?= )/g, m => m.toLowerCase()).replace(/ ([ld]) (?=\p{L})/gu, ' $1’');
+(async () => {
+  try {
+    const r = await fetch('data.json', {cache: 'no-cache'});
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    automates = d.automates.map(([id, lat, lon, adresse, ville, horaires, services]) =>
+      ({id, lat, lon, adresse: joli(adresse), ville: joli(ville), horaires, services}));
+    $('pied').textContent = `${automates.length.toLocaleString('fr')} automates, mis à jour le ${new Date(d.maj).toLocaleDateString('fr')}. Sources : All The Places, agences.sg.fr, IGN. Outil non officiel.`;
+  } catch { return info('La liste des automates n’a pas pu être chargée. Recharge la page.'); }
+  info('Appuie sur « Me localiser » ou tape une ville.');
+  if (position) return calculer();
+  const p = await navigator.permissions?.query({name: 'geolocation'}).catch(() => null);
+  if (p?.state === 'granted' && !position && suivi === null) localiser();
+})();
+}
+</script>
+</body>
+</html>
