@@ -257,11 +257,11 @@ function localiser() {
     if (!avant?.gps || !calculeA?.gps || volOiseau(calculeA, position) > 150 || c.accuracy < calculeA.precision / 3) calculer();
     else tourner();
   }, e => {
-    if (position?.gps && e.code !== 1) return;   // perte passagère du signal
+    if (calculeA?.gps && e.code !== 1) return;   // perte passagère du signal
     info(e.code === 1 ? 'Localisation refusée. Autorise-la dans le navigateur, ou tape une ville.' : 'Position introuvable. Réessaie dehors, ou tape une ville.');
   }, {enableHighAccuracy: true, maximumAge: 5000, timeout: 20000});
 }
-$('gps').onclick = () => { $('lieu').value = ''; position = null; localiser(); };
+$('gps').onclick = () => { $('lieu').value = ''; calculeA = null; localiser(); };
 $('recherche').onsubmit = async e => {
   e.preventDefault();
   const q = $('lieu').value.trim();
