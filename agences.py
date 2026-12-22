@@ -3,7 +3,9 @@
 Adresse, position et horaires : All The Places (CC0), sauf BNP Paribas (son propre site).
 Services de chaque agence :
   - BNP Paribas, CIC, Crédit Mutuel : lus sur la fiche de l'agence ;
-  - SG : ceux de l'automate Cash Services installé à la même adresse (data.json) ;
+    CIC et Crédit Mutuel sont lus petit à petit, semaine après semaine ;
+  - SG, et fiches pas encore lues : ceux de l'automate Cash Services installé
+    à la même adresse (data.json) ;
   - autres banques : retrait, et dépôt de billets si publié. Le reste est inconnu (« ? »).
 
 Les codes des services sont expliqués dans maj.py.
@@ -22,6 +24,8 @@ from maj import DOSSIER, LIBELLES, lire, situer
 ATP = "https://data.alltheplaces.xyz/runs/latest/output/{}.geojson"
 BNP = "https://agences.mabanque.bnpparibas/engineV2/?ag={}"
 PAUSE = 0.4
+PAUSE_FICHES = 3
+FICHES_MAX = 200  # par banque et par semaine
 # Collecteur All The Places -> nom affiché. BNP Paribas est traitée à part.
 BANQUES = {
     "cic_fr": "CIC",
@@ -58,28 +62,29 @@ def services_fiche(page):
 
 
 def lire_fiches(banque, agences, anciens):
-    """Lit les fiches nouvelles, plus un quart des autres chaque semaine."""
+    """Lit quelques centaines de fiches par semaine : d'abord les inconnues, puis un roulement.
+
+    Ces sites coupent la connexion si on lit trop vite : on va lentement et on
+    s'arrête au premier refus répété. La suite se fera la semaine d'après.
+    """
     semaine = datetime.date.today().isocalendar()[1]
-    lues = echecs = 0
     for a in agences:
-        connu = anciens.get((banque, a["id"]))
-        if connu is not None and "?" not in connu and zlib.crc32(a["id"].encode()) % 4 != semaine % 4:
-            a["services"] = connu
-            continue
-        time.sleep(PAUSE)
+        a["services"] = anciens.get((banque, a["id"]), a["services"])
+    a_lire = [a for a in agences if "?" in a["services"]]
+    a_lire += [a for a in agences if "?" not in a["services"] and zlib.crc32(a["id"].encode()) % 8 == semaine % 8]
+    lues = refus = 0
+    for a in a_lire[:FICHES_MAX]:
+        time.sleep(PAUSE_FICHES)
         try:
             a["services"] = services_fiche(lire(a["url"]))
             lues += 1
+            refus = 0
         except OSError as erreur:
-            a["services"] = connu if connu is not None else a["services"]
-            echecs += 1
-            if echecs == 1:
-                print("  premier échec", banque, a["url"], erreur)
-            if echecs >= 20 and lues == 0:
-                print("  ", banque, "refuse la lecture, on arrête")
+            refus += 1
+            if refus >= 3:
+                print("  ", banque, "refuse la suite, on arrête :", erreur)
                 break
-    print(f"{banque} : {lues} fiches lues, {echecs} échecs")
-    return agences
+    print(f"{banque} : {lues} fiches lues, {sum('?' in a['services'] for a in agences)} encore à lire")
 
 
 # --- BNP Paribas ------------------------------------------------------------
@@ -137,6 +142,8 @@ def agences_atp(collecteur):
         p = lieu["properties"]
         ref = str(p.get("ref", ""))
         if p.get("amenity") != "bank" or p.get("addr:country", "FR") != "FR" or ref in vus:
+            continue
+        if p.get("branch", "").startswith("Relais CA"):  # commerces partenaires, pas des agences
             continue
         vus.add(ref)
         adresse = p.get("addr:street_address") or p.get("addr:full") or ""
@@ -216,10 +223,14 @@ def main():
             except Exception as erreur:  # une banque en panne ne bloque pas les autres
                 print("ÉCHEC", taches[tache], repr(erreur)[:200])
 
-    for a in resultat.get("SG", []):
-        a["services"] = automate_sur_place(grille, a["gps"][1], a["gps"][0]) or a["services"]
     for nom in ("BNP Paribas", "CIC", "Crédit Mutuel"):
         controler(nom, resultat.get(nom, []), grille)
+    # Service inconnu : on prend celui de l'automate Cash Services à la même adresse.
+    for nom in ("CIC", "Crédit Mutuel", "SG"):
+        for a in resultat.get(nom, []):
+            sur_place = automate_sur_place(grille, a["gps"][1], a["gps"][0])
+            if "?" in a["services"] and sur_place:
+                a["services"] = sur_place
 
     banques, lignes = ["BNP Paribas", *BANQUES.values()], []
     for i, nom in enumerate(banques):
