@@ -2,10 +2,9 @@
 
 Adresse, position et horaires : All The Places (CC0), sauf BNP Paribas (son propre site).
 Services de chaque agence :
-  - BNP Paribas, CIC, Crédit Mutuel : lus sur la fiche de l'agence ;
-    CIC et Crédit Mutuel sont lus petit à petit, semaine après semaine ;
-  - SG, et fiches pas encore lues : ceux de l'automate Cash Services installé
-    à la même adresse (data.json) ;
+  - BNP Paribas : publiés agence par agence ;
+  - CIC, Crédit Mutuel, SG : ceux de l'automate Cash Services installé à la même
+    adresse (data.json). Leurs fiches détaillées refusent la lecture automatique ;
   - autres banques : retrait, et dépôt de billets si publié. Le reste est inconnu (« ? »).
 
 Les codes des services sont expliqués dans maj.py.
@@ -17,15 +16,12 @@ import html
 import json
 import re
 import time
-import zlib
 
 from maj import DOSSIER, LIBELLES, lire, situer
 
 ATP = "https://data.alltheplaces.xyz/runs/latest/output/{}.geojson"
 BNP = "https://agences.mabanque.bnpparibas/engineV2/?ag={}"
 PAUSE = 0.4
-PAUSE_FICHES = 3
-FICHES_MAX = 200  # par banque et par semaine
 # Collecteur All The Places -> nom affiché. BNP Paribas est traitée à part.
 BANQUES = {
     "cic_fr": "CIC",
@@ -40,51 +36,11 @@ BANQUES = {
     "credit_cooperatif": "Crédit Coopératif",
     "banque_palatine_fr": "Banque Palatine",
 }
-FICHES = {"cic_fr", "credit_mutuel_fr"}  # services à lire sur la fiche
 JOURS = {"Lun": "Mo", "Mar": "Tu", "Mer": "We", "Jeu": "Th", "Ven": "Fr", "Sam": "Sa", "Dim": "Su"}
 
 
 def coder(codes):
     return "".join(sorted(codes))
-
-
-# --- CIC et Crédit Mutuel ---------------------------------------------------
-
-def services_fiche(page):
-    """Services écrits sur une fiche, comme « Dépôt valorisé de billets EUR »."""
-    texte = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", html.unescape(page)))
-    motifs = {
-        "B": r"Retrait de billets EUR", "b": r"Dépôt (valorisé )?de billets EUR",
-        "c": r"Dépôt (valorisé )?de chèques EUR", "P": r"Retrait de (rouleaux de )?monnaie EUR",
-        "p": r"Dépôt (valorisé )?de monnaie EUR",
-    }
-    return coder(c for c, m in motifs.items() if re.search(m, texte))
-
-
-def lire_fiches(banque, agences, anciens):
-    """Lit quelques centaines de fiches par semaine : d'abord les inconnues, puis un roulement.
-
-    Ces sites coupent la connexion si on lit trop vite : on va lentement et on
-    s'arrête au premier refus répété. La suite se fera la semaine d'après.
-    """
-    semaine = datetime.date.today().isocalendar()[1]
-    for a in agences:
-        a["services"] = anciens.get((banque, a["id"]), a["services"])
-    a_lire = [a for a in agences if "?" in a["services"]]
-    a_lire += [a for a in agences if "?" not in a["services"] and zlib.crc32(a["id"].encode()) % 8 == semaine % 8]
-    lues = refus = 0
-    for a in a_lire[:FICHES_MAX]:
-        time.sleep(PAUSE_FICHES)
-        try:
-            a["services"] = services_fiche(lire(a["url"]))
-            lues += 1
-            refus = 0
-        except OSError as erreur:
-            refus += 1
-            if refus >= 3:
-                print("  ", banque, "refuse la suite, on arrête :", erreur)
-                break
-    print(f"{banque} : {lues} fiches lues, {sum('?' in a['services'] for a in agences)} encore à lire")
 
 
 # --- BNP Paribas ------------------------------------------------------------
@@ -137,13 +93,15 @@ def agences_bnp():
 # --- All The Places ---------------------------------------------------------
 
 def agences_atp(collecteur):
-    agences, vus, sans_gps = [], set(), 0
+    agences, vus, sans_gps, relais = [], set(), 0, 0
     for lieu in json.loads(lire(ATP.format(collecteur)))["features"]:
         p = lieu["properties"]
         ref = str(p.get("ref", ""))
         if p.get("amenity") != "bank" or p.get("addr:country", "FR") != "FR" or ref in vus:
             continue
-        if p.get("branch", "").startswith("Relais CA"):  # commerces partenaires, pas des agences
+        # Les « Relais CA » sont des commerces : ni horaires d'agence, ni distributeur.
+        if collecteur == "credit_agricole" and not p.get("opening_hours") and p.get("atm") != "yes":
+            relais += 1
             continue
         vus.add(ref)
         adresse = p.get("addr:street_address") or p.get("addr:full") or ""
@@ -159,10 +117,10 @@ def agences_atp(collecteur):
             services.add("B")
         if p.get("cash_in") == "yes":
             services.add("b")
-        agences.append({"id": ref.rstrip("/").split("/")[-1], "url": p.get("website") or ref, "gps": gps,
+        agences.append({"id": ref.rstrip("/").split("/")[-1], "gps": gps,
                         "adresse": adresse, "ville": ville, "horaires": p.get("opening_hours", ""),
                         "services": coder(services)})
-    print(f"{BANQUES[collecteur]} : {len(agences)} agences, {sans_gps} sans position")
+    print(f"{BANQUES[collecteur]} : {len(agences)} agences, {sans_gps} sans position, {relais} relais écartés")
     return agences
 
 
@@ -201,15 +159,11 @@ def main():
         d = json.loads(sortie.read_text("utf-8"))
         for ligne in d["agences"]:
             anciennes[d["banques"][ligne[0]]].append(ligne)
-    services_connus = {(b, l[1]): l[7] for b, lignes in anciennes.items() for l in lignes}
 
     def collecter(collecteur):
         if collecteur == "bnp":
             return "BNP Paribas", agences_bnp()
-        nom, agences = BANQUES[collecteur], agences_atp(collecteur)
-        if collecteur in FICHES:
-            lire_fiches(nom, agences, services_connus)
-        return nom, agences
+        return BANQUES[collecteur], agences_atp(collecteur)
 
     grille = index_automates()
     resultat = {}
@@ -223,13 +177,11 @@ def main():
             except Exception as erreur:  # une banque en panne ne bloque pas les autres
                 print("ÉCHEC", taches[tache], repr(erreur)[:200])
 
-    for nom in ("BNP Paribas", "CIC", "Crédit Mutuel"):
-        controler(nom, resultat.get(nom, []), grille)
-    # Service inconnu : on prend celui de l'automate Cash Services à la même adresse.
+    controler("BNP Paribas", resultat.get("BNP Paribas", []), grille)
     for nom in ("CIC", "Crédit Mutuel", "SG"):
         for a in resultat.get(nom, []):
             sur_place = automate_sur_place(grille, a["gps"][1], a["gps"][0])
-            if "?" in a["services"] and sur_place:
+            if sur_place:
                 a["services"] = sur_place
 
     banques, lignes = ["BNP Paribas", *BANQUES.values()], []

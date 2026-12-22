@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "17 3 * * 1"
   workflow_dispatch:
+    inputs:
+      automates:
+        description: Refaire aussi la liste des automates
+        type: boolean
+        default: true
 permissions:
   contents: write
   pages: write
@@ -22,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Collecter les automates
-        if: github.event_name != 'push'
+        if: github.event_name == 'schedule' || inputs.automates
         run: python3 -u maj.py
       - name: Collecter les agences
         if: github.event_name != 'push'
