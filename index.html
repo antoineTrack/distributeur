@@ -23,6 +23,13 @@ h1{font-size:20px;line-height:1.2;margin:0 0 18px;font-weight:650}
 button,input,a.go{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0}
 :focus-visible{outline:3px solid var(--fort);outline-offset:2px}
+#genre{display:flex;background:var(--champ);border-radius:14px;padding:4px;margin:0 0 14px}
+#genre button{flex:1;min-height:44px;border-radius:11px;color:var(--doux)}
+#genre button[aria-pressed=true]{background:var(--fond);color:var(--encre);font-weight:600}
+#banque{width:100%;height:48px;margin:0 0 14px;padding:0 40px 0 16px;border-radius:14px;border:1px solid var(--trait);font:inherit;color:inherit;appearance:none;
+ background:var(--fond) linear-gradient(45deg,transparent 50%,var(--doux) 50%) no-repeat right 22px center/7px 7px}
+#banque{background-image:linear-gradient(45deg,transparent 50%,var(--doux) 50%),linear-gradient(-45deg,transparent 50%,var(--doux) 50%);background-position:right 23px center,right 17px center;background-size:6px 6px;background-repeat:no-repeat}
+#nom{color:var(--fort);font-weight:600;margin-bottom:2px}
 #services{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px;padding:0;border:0}
 #services button{min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--trait)}
 #services button[aria-pressed=true]{background:var(--fort);border-color:var(--fort);color:var(--surfort);font-weight:600}
@@ -53,6 +60,11 @@ footer a{color:inherit}
 <body>
 <main>
  <h1>Distributeur le plus proche</h1>
+ <div id="genre" role="group" aria-label="Que chercher">
+  <button type="button" data-genre="automates">Automates</button>
+  <button type="button" data-genre="agences">Agences</button>
+ </div>
+ <select id="banque" aria-label="Banque" hidden></select>
  <div id="services" role="group" aria-label="Opérations à faire"></div>
  <form id="recherche">
   <input id="lieu" type="search" placeholder="Ville ou adresse" aria-label="Ville ou adresse" autocomplete="off" enterkeyhint="search">
@@ -65,6 +77,7 @@ footer a{color:inherit}
    <svg id="fleche" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 82 88 50 71 18 88z" stroke="var(--fort)" stroke-width="6" stroke-linejoin="round"/></svg>
    <div id="distance"></div>
    <div id="trajet"></div>
+   <div id="nom"></div>
    <div id="adresse"></div>
    <div id="etat"></div>
    <p id="offre"></p>
@@ -88,8 +101,12 @@ const SERVICES = [
   ['p', 'Dépôt pièces'], ['P', 'Retrait pièces'],
 ];
 
+// Les quatre banques qui partagent les automates Cash Services.
+const RESEAU = ['BNP Paribas', 'CIC', 'Crédit Mutuel', 'SG'];
+
 // --- État ---------------------------------------------------------------
-let automates = [];
+const listes = {};        // automates et agences, chargés à la demande
+let lieux = [];           // la liste affichée
 let position = null;      // {lat, lon, precision, gps}
 let calculeA = null;      // position au moment du dernier calcul
 let resultats = [];
@@ -97,7 +114,7 @@ let choisi = null;
 let cap = null;           // orientation du téléphone, en degrés
 let suivi = null;         // identifiant du suivi GPS
 let numero = 0;           // annule les calculs dépassés
-const reglages = {services: ['B'], mode: 'car', ouvert: false};
+const reglages = {services: ['B'], mode: 'car', ouvert: false, genre: 'automates', banque: ''};
 try { Object.assign(reglages, JSON.parse(localStorage.getItem('reglages'))); } catch {}
 const sauver = () => { try { localStorage.setItem('reglages', JSON.stringify(reglages)); } catch {} };
 const info = texte => { $('info').textContent = texte; };
@@ -163,21 +180,24 @@ async function trajet(a) {
   return {distance, duration};
 }
 async function calculer() {
-  if (!position || !automates.length) return;
+  if (!position || !lieux.length) return;
   const n = ++numero;
   calculeA = position;
   const convient = a => reglages.services.every(s => a.services.includes(s))
     && (!reglages.ouvert || etat(a.horaires).ouvert);
-  const proches = automates.map(a => ({...a, vol: volOiseau(position, a), route: null}))
+  const banque = reglages.genre === 'agences' ? reglages.banque : '';
+  const proches = lieux.filter(a => !banque || a.banque === banque).map(a => ({...a, vol: volOiseau(position, a), route: null}))
     .sort((x, y) => x.vol - y.vol);
   const bons = proches.filter(convient).slice(0, 4);
   resultats = bons;
   choisi = bons[0] || null;
-  if (!choisi) { $('resultat').hidden = false; $('carte').hidden = true; afficherOptions(); $('autres').replaceChildren(); info('Aucun automate ne propose tout ça. Enlève un critère.'); return; }
+  if (!choisi) { $('resultat').hidden = false; $('carte').hidden = true; afficherOptions(); $('autres').replaceChildren(); info(proches.some(a => a.services.includes('?')) && banque
+      ? `Services inconnus pour ${banque}. Désélectionne les opérations pour voir ses agences.`
+      : 'Aucun résultat avec tout ça. Enlève un critère.'); return; }
   const flous = proches.filter(a => a.services.includes('?') && a.vol < choisi.vol).length;
   afficher();
   messagePosition(flous && reglages.services.some(s => s !== 'B')
-    ? ` ${flous} automate${flous > 1 ? 's' : ''} plus près, mais au type de dépôt inconnu.` : '');
+    ? ` Plus près, ${flous} ${reglages.genre === 'agences' ? 'agence' : 'automate'}${flous > 1 ? 's' : ''} aux services inconnus.` : '');
   const routes = await Promise.allSettled(bons.map(trajet));
   if (n !== numero) return;   // un calcul plus récent est parti
   routes.forEach((r, i) => { if (r.status === 'fulfilled') bons[i].route = r.value; });
@@ -208,16 +228,21 @@ function afficher() {
   $('trajet').textContent = a.route
     ? `${duree(a.route.duration)} ${reglages.mode === 'car' ? 'en voiture' : 'à pied'}, ${vers}`
     : `à vol d’oiseau, ${vers}`;
-  $('adresse').textContent = `${a.adresse}, ${a.ville}`;
-  $('etat').textContent = e.texte;
+  const lieu = x => [x.adresse, x.ville].filter(Boolean).join(', ');
+  $('nom').textContent = a.banque;
+  $('adresse').textContent = lieu(a);
+  $('etat').textContent = a.banque ? `Agence : ${e.texte[0].toLowerCase()}${e.texte.slice(1)}` : e.texte;
   $('etat').className = e.ouvert === false ? 'ferme' : '';
-  $('offre').textContent = SERVICES.filter(([c]) => a.services.includes(c)).map(([, n]) => n).join(' · ');
+  const offre = SERVICES.filter(([c]) => a.services.includes(c)).map(([, n]) => n);
+  if (a.services.includes('?')) offre.push(!a.banque ? 'type de dépôt inconnu' : offre.length ? 'dépôts : à vérifier' : 'Services à vérifier auprès de la banque');
+  $('offre').textContent = (offre.join(' · ') || 'Aucun automate sur place')
+    + (/[bcp]/.test(a.services) ? `. Dépôts réservés aux clients ${a.banque || RESEAU.join(', ')}${RESEAU.includes(a.banque) ? ', ou du réseau Cash Services si l’automate en porte la marque' : ''}.` : '');
   $('go').href = `https://www.google.com/maps/dir/?api=1&destination=${a.lat},${a.lon}&travelmode=${reglages.mode === 'car' ? 'driving' : 'walking'}`;
   $('autres').replaceChildren(...resultats.filter(x => x !== a).map(x => {
     const li = document.createElement('li'), b = document.createElement('button'),
       t = document.createElement('span'), s = document.createElement('small'), d = document.createElement('strong');
     b.type = 'button';
-    t.textContent = `${x.adresse}, ${x.ville}`;
+    t.textContent = (x.banque ? `${x.banque}, ` : '') + lieu(x);
     s.textContent = etat(x.horaires).texte;
     d.textContent = metres(x.route ? x.route.distance : x.vol);
     t.append(s); b.append(t, d); li.append(b);
@@ -297,17 +322,39 @@ $('ouvert').onclick = () => { reglages.ouvert = !reglages.ouvert; sauver(); calc
 // --- Démarrage ----------------------------------------------------------
 const joli = t => t.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
   .replace(/ (De|Du|Des|La|Le|Les|L|D|Et|Sur|Sous|Aux?|En)(?= )/g, m => m.toLowerCase()).replace(/ ([ld]) (?=\p{L})/gu, ' $1’');
+async function charger(genre) {
+  if (listes[genre]) return listes[genre];
+  const r = await fetch(genre === 'agences' ? 'agences.json' : 'data.json', {cache: 'no-cache'});
+  if (!r.ok) throw new Error(r.status);
+  const d = await r.json();
+  const lignes = genre === 'agences'
+    ? d.agences.map(([b, ...reste]) => [...reste, d.banques[b]]) : d.automates;
+  return listes[genre] = {maj: d.maj, lieux: lignes.map(([id, lat, lon, adresse, ville, horaires, services, banque = '']) =>
+    ({id, lat, lon, adresse: joli(adresse), ville: joli(ville), horaires, services, banque}))};
+}
+async function choisirGenre(genre) {
+  reglages.genre = genre; sauver();
+  for (const b of $('genre').children) b.setAttribute('aria-pressed', b.dataset.genre === genre);
+  $('banque').hidden = genre !== 'agences';
+  if (!listes[genre]) info('Chargement de la liste…');
+  let liste;
+  try { liste = await charger(genre); }
+  catch { info('La liste n’a pas pu être chargée. Vérifie ta connexion et réessaie.'); return false; }
+  if (reglages.genre !== genre) return false;   // on a changé d'avis entre-temps
+  lieux = liste.lieux;
+  if (genre === 'agences') {
+    const noms = [...new Set(lieux.map(a => a.banque))];
+    if (!noms.includes(reglages.banque)) reglages.banque = '';
+    $('banque').replaceChildren(...['', ...noms].map(n => new Option(n || 'Toutes les banques', n, false, n === reglages.banque)));
+  }
+  $('pied').textContent = `${lieux.length.toLocaleString('fr')} ${genre}, mis à jour le ${new Date(liste.maj).toLocaleDateString('fr')}. Sources : All The Places, sites des banques, IGN. Outil non officiel.`;
+  if (position) calculer(); else info('Appuie sur « Me localiser » ou tape une ville.');
+  return true;
+}
+$('genre').onclick = e => { const g = e.target.dataset.genre; if (g) choisirGenre(g); };
+$('banque').onchange = e => { reglages.banque = e.target.value; sauver(); calculer(); };
 (async () => {
-  try {
-    const r = await fetch('data.json', {cache: 'no-cache'});
-    if (!r.ok) throw new Error(r.status);
-    const d = await r.json();
-    automates = d.automates.map(([id, lat, lon, adresse, ville, horaires, services]) =>
-      ({id, lat, lon, adresse: joli(adresse), ville: joli(ville), horaires, services}));
-    $('pied').textContent = `${automates.length.toLocaleString('fr')} automates, mis à jour le ${new Date(d.maj).toLocaleDateString('fr')}. Sources : All The Places, agences.sg.fr, IGN. Outil non officiel.`;
-  } catch { return info('La liste des automates n’a pas pu être chargée. Recharge la page.'); }
-  info('Appuie sur « Me localiser » ou tape une ville.');
-  if (position) return calculer();
+  if (!await choisirGenre(reglages.genre === 'agences' ? 'agences' : 'automates')) return;
   const p = await navigator.permissions?.query({name: 'geolocation'}).catch(() => null);
   if (p?.state === 'granted' && !position && suivi === null) localiser();
 })();

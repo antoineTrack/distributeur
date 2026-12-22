@@ -9,13 +9,14 @@ retrait de billets, dépôt de billets, de chèques ou de pièces, retrait de pi
 
 - `index.html` : le site (GPS, recherche, flèche, itinéraire).
 - `maj.py` : fabrique `data.json`, la liste des automates.
+- `agences.py` : fabrique `agences.json`, la liste des agences bancaires.
 - `services.json` : échantillon relevé à la main, qui sert à contrôler la collecte.
-- `.github/workflows/maj.yml` : lance `maj.py` chaque lundi et publie le site.
+- `.github/workflows/maj.yml` : refait les deux listes chaque lundi et publie le site.
 
 ## Les sources
 
 - Positions et horaires : [All The Places](https://www.alltheplaces.xyz/) (CC0)
-- Services de chaque automate : [agences.sg.fr](https://agences.sg.fr/)
+- Services : [agences.sg.fr](https://agences.sg.fr/) (automates) et BNP Paribas (agences)
 - Adresses et trajets : [Géoplateforme IGN](https://geoservices.ign.fr/)
 
 Outil personnel, sans lien avec Cash Services ni ses banques.

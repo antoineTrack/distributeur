@@ -94,7 +94,11 @@ def agences_bnp():
 
 def agences_atp(collecteur):
     agences, vus, sans_gps, relais = [], set(), 0, 0
-    for lieu in json.loads(lire(ATP.format(collecteur)))["features"]:
+    lieux = json.loads(lire(ATP.format(collecteur)))["features"]
+    # Caisse d'Épargne : le distributeur est un lieu séparé, « <agence>-ATM ».
+    avec_distributeur = {str(x["properties"].get("ref", "")).removesuffix("-ATM")
+                         for x in lieux if x["properties"].get("amenity") == "atm"}
+    for lieu in lieux:
         p = lieu["properties"]
         ref = str(p.get("ref", ""))
         if p.get("amenity") != "bank" or p.get("addr:country", "FR") != "FR" or ref in vus:
@@ -113,7 +117,7 @@ def agences_atp(collecteur):
             sans_gps += 1
             continue
         services = {"?"}
-        if p.get("atm") == "yes":
+        if p.get("atm") == "yes" or ref in avec_distributeur:
             services.add("B")
         if p.get("cash_in") == "yes":
             services.add("b")
